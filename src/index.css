@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f1f5f9;
+    color: #0f172a;
+    margin: 0;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Active-LOW signal overbar helper */
+.signal-overbar {
+  text-decoration: overline;
+  text-decoration-thickness: 1.5px;
+}
+
+/* Subtle laboratory chassis dot-grid texture */
+.lab-panel-surface {
+  background-color: #e6ebf1;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Brushed aluminum instrument bezel */
+.instrument-bezel {
+  background: linear-gradient(180deg, #eef2f6 0%, #dde4ec 100%);
+}
