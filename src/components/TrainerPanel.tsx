@@ -316,20 +316,19 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
     );
   };
 
-  // Compute 4-bit monitor readout
-  const monBits = [
-    snapshot.nodeStates['T:MON_A'],
-    snapshot.nodeStates['T:MON_B'],
-    snapshot.nodeStates['T:MON_C'],
-    snapshot.nodeStates['T:MON_D'],
-  ];
-  const monValid = powerOn && monBits.every((b) => b === '0' || b === '1');
-  const monVal = monValid
-    ? (monBits[3] === '1' ? 8 : 0) +
-      (monBits[2] === '1' ? 4 : 0) +
-      (monBits[1] === '1' ? 2 : 0) +
-      (monBits[0] === '1' ? 1 : 0)
-    : null;
+  // Compute 4-bit Ones & Tens digit monitor readouts
+  const readNibble = (ids: [TerminalId, TerminalId, TerminalId, TerminalId]): number | null => {
+    const bits = ids.map((id) => snapshot.nodeStates[`T:${id}`]);
+    if (!powerOn || !bits.every((b) => b === '0' || b === '1')) return null;
+    return (
+      (bits[3] === '1' ? 8 : 0) +
+      (bits[2] === '1' ? 4 : 0) +
+      (bits[1] === '1' ? 2 : 0) +
+      (bits[0] === '1' ? 1 : 0)
+    );
+  };
+  const onesVal = readNibble(['MON_A', 'MON_B', 'MON_C', 'MON_D']);
+  const tensVal = readNibble(['TENS_A', 'TENS_B', 'TENS_C', 'TENS_D']);
 
   const makeWirePath = (a: Point, b: Point) => {
     const dx = Math.abs(b.x - a.x);
@@ -688,33 +687,60 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
               </div>
             </div>
 
-            {/* 4-Bit BCD / Hex Monitor Display */}
-            <div className="col-span-4 instrument-bezel border border-slate-300 rounded-lg p-3 flex flex-col justify-between">
-              <div className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                BCD / Hex Display
-              </div>
-              <div className="flex items-center justify-center my-1.5 py-1.5 bg-slate-950 rounded border border-slate-800">
-                <span
-                  className={`font-mono text-2xl font-bold tracking-wider ${
-                    monValid ? 'text-red-500' : 'text-slate-600'
-                  }`}
-                >
-                  {monVal !== null ? monVal.toString(16).toUpperCase() : '-'}
+            {/* 2-Digit Mod Counter Display (Tens & Ones) */}
+            <div className="col-span-5 instrument-bezel border border-slate-300 rounded-lg p-3 flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                  Counter Displays (Tens / Ones)
                 </span>
-                <span className="ml-2 text-[10px] font-mono text-slate-400">
-                  {monVal !== null ? `(${monVal})` : 'NC'}
+                <span className="text-[10px] font-mono text-slate-500">
+                  8-4-2-1 BCD/Hex
                 </span>
               </div>
-              <div className="flex items-center justify-around px-2">
-                {renderTerminalJack('MON_D', 'D(8)', 'led')}
-                {renderTerminalJack('MON_C', 'C(4)', 'led')}
-                {renderTerminalJack('MON_B', 'B(2)', 'led')}
-                {renderTerminalJack('MON_A', 'A(1)', 'led')}
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  {
+                    title: 'TENS',
+                    val: tensVal,
+                    pins: ['TENS_D', 'TENS_C', 'TENS_B', 'TENS_A'] as TerminalId[],
+                  },
+                  {
+                    title: 'ONES',
+                    val: onesVal,
+                    pins: ['MON_D', 'MON_C', 'MON_B', 'MON_A'] as TerminalId[],
+                  },
+                ].map((disp) => (
+                  <div
+                    key={disp.title}
+                    className="bg-white/85 border border-slate-300 rounded-md p-2 flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono font-bold text-slate-700">
+                        {disp.title}
+                      </span>
+                      <div className="w-12 h-9 bg-slate-950 rounded border border-slate-800 flex items-center justify-center shrink-0">
+                        <span
+                          className={`font-mono text-lg font-bold leading-none ${
+                            disp.val !== null ? 'text-red-500' : 'text-slate-600'
+                          }`}
+                        >
+                          {disp.val !== null ? disp.val.toString(16).toUpperCase() : '-'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5">
+                      {renderTerminalJack(disp.pins[0], 'D', 'led')}
+                      {renderTerminalJack(disp.pins[1], 'C', 'led')}
+                      {renderTerminalJack(disp.pins[2], 'B', 'led')}
+                      {renderTerminalJack(disp.pins[3], 'A', 'led')}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
             {/* 2x BCD Input Switches */}
-            <div className="col-span-8 instrument-bezel border border-slate-300 rounded-lg p-3">
+            <div className="col-span-7 instrument-bezel border border-slate-300 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                   BCD Thumbwheel Inputs

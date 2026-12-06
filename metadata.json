@@ -2,5 +2,7 @@
   "name": "MI-222T Virtual Digital IC Trainer Kit",
   "description": "Realistic virtual digital electronics laboratory and pin-level IC simulator inspired by the Micro Logics MI-222T Digital IC Trainer Kit.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -62,8 +62,9 @@ export type TerminalId =
   // 12 Logic Output LEDs
   | 'LED0' | 'LED1' | 'LED2' | 'LED3' | 'LED4' | 'LED5'
   | 'LED6' | 'LED7' | 'LED8' | 'LED9' | 'LED10' | 'LED11'
-  // 4-bit BCD / Hex Monitor LED Display inputs (D=MSB, A=LSB)
-  | 'MON_A' | 'MON_B' | 'MON_C' | 'MON_D';
+  // 2-Digit BCD / Hex Monitor Displays (Ones: MON_A..D, Tens: TENS_A..D)
+  | 'MON_A' | 'MON_B' | 'MON_C' | 'MON_D'
+  | 'TENS_A' | 'TENS_B' | 'TENS_C' | 'TENS_D';
 
 export interface NodeRef {
   kind: 'TERMINAL' | 'IC_PIN';

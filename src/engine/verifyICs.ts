@@ -204,6 +204,54 @@ for (const exp of EXPERIMENTS) {
   assert.equal(res.snapshot.nodeStates['T:LED8'], '1');
 }
 
+// 8. Verify 2-digit cascaded 7490 Mod counter driving Ones (MON_A..D) and Tens (TENS_A..D)
+{
+  const sockets = { ...emptySockets(), U1: '7490', U2: '7490' };
+  const wires: Wire[] = [
+    ...wirePower('U1', 5, 10),
+    ...wirePower('U2', 5, 10),
+    // Tie resets low on U1 & U2
+    ...[2, 3, 6, 7].map((p, i) => ({ id: `u1r${i}`, from: { kind: 'TERMINAL' as const, terminalId: 'GND_2' as const }, to: { kind: 'IC_PIN' as const, socketId: 'U1' as const, pin: p }, color: '#000' })),
+    ...[2, 3, 6, 7].map((p, i) => ({ id: `u2r${i}`, from: { kind: 'TERMINAL' as const, terminalId: 'GND_2' as const }, to: { kind: 'IC_PIN' as const, socketId: 'U2' as const, pin: p }, color: '#000' })),
+    // U1 (Ones): CLK -> CKA(14), QA(12) -> CKB(1)
+    { id: 'clk', from: { kind: 'TERMINAL', terminalId: 'CLK_OUT' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 14 }, color: '#000' },
+    { id: 'u1rip', from: { kind: 'IC_PIN', socketId: 'U1', pin: 12 }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 1 }, color: '#000' },
+    // Cascade U1 QD(11) -> U2 CKA(14), U2 QA(12) -> U2 CKB(1)
+    { id: 'cas', from: { kind: 'IC_PIN', socketId: 'U1', pin: 11 }, to: { kind: 'IC_PIN', socketId: 'U2', pin: 14 }, color: '#000' },
+    { id: 'u2rip', from: { kind: 'IC_PIN', socketId: 'U2', pin: 12 }, to: { kind: 'IC_PIN', socketId: 'U2', pin: 1 }, color: '#000' },
+    // Wire U1 -> Ones (MON_A..D) and U2 -> Tens (TENS_A..D)
+    { id: 'o0', from: { kind: 'IC_PIN', socketId: 'U1', pin: 12 }, to: { kind: 'TERMINAL', terminalId: 'MON_A' }, color: '#000' },
+    { id: 'o1', from: { kind: 'IC_PIN', socketId: 'U1', pin: 9 }, to: { kind: 'TERMINAL', terminalId: 'MON_B' }, color: '#000' },
+    { id: 'o2', from: { kind: 'IC_PIN', socketId: 'U1', pin: 8 }, to: { kind: 'TERMINAL', terminalId: 'MON_C' }, color: '#000' },
+    { id: 'o3', from: { kind: 'IC_PIN', socketId: 'U1', pin: 11 }, to: { kind: 'TERMINAL', terminalId: 'MON_D' }, color: '#000' },
+    { id: 't0', from: { kind: 'IC_PIN', socketId: 'U2', pin: 12 }, to: { kind: 'TERMINAL', terminalId: 'TENS_A' }, color: '#000' },
+    { id: 't1', from: { kind: 'IC_PIN', socketId: 'U2', pin: 9 }, to: { kind: 'TERMINAL', terminalId: 'TENS_B' }, color: '#000' },
+    { id: 't2', from: { kind: 'IC_PIN', socketId: 'U2', pin: 8 }, to: { kind: 'TERMINAL', terminalId: 'TENS_C' }, color: '#000' },
+    { id: 't3', from: { kind: 'IC_PIN', socketId: 'U2', pin: 11 }, to: { kind: 'TERMINAL', terminalId: 'TENS_D' }, color: '#000' },
+  ];
+  let icStates = { ...emptyStates(), U1: createInitialIcState('7490'), U2: createInitialIcState('7490') };
+  let lastSnap: Record<string, string> = {};
+  for (let i = 0; i < 12; i++) {
+    let step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1' }), icStates });
+    icStates = step.nextIcStates;
+    step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '0' }), icStates });
+    icStates = step.nextIcStates;
+    lastSnap = step.snapshot.nodeStates;
+  }
+  const ones =
+    (lastSnap['T:MON_D'] === '1' ? 8 : 0) +
+    (lastSnap['T:MON_C'] === '1' ? 4 : 0) +
+    (lastSnap['T:MON_B'] === '1' ? 2 : 0) +
+    (lastSnap['T:MON_A'] === '1' ? 1 : 0);
+  const tens =
+    (lastSnap['T:TENS_D'] === '1' ? 8 : 0) +
+    (lastSnap['T:TENS_C'] === '1' ? 4 : 0) +
+    (lastSnap['T:TENS_B'] === '1' ? 2 : 0) +
+    (lastSnap['T:TENS_A'] === '1' ? 1 : 0);
+  assert.equal(tens, 1, 'Tens digit should be 1 after 12 pulses');
+  assert.equal(ones, 2, 'Ones digit should be 2 after 12 pulses');
+}
+
 function makeStatesFor(sockets: Record<SocketId, string | null>): Record<SocketId, IcInternalState> {
   return {
     U1: createInitialIcState(sockets.U1 ?? ''),

@@ -106,6 +106,7 @@ export const ALL_TERMINAL_IDS: TerminalId[] = [
   'BCDB_0', 'BCDB_1', 'BCDB_2', 'BCDB_3',
   'LED0', 'LED1', 'LED2', 'LED3', 'LED4', 'LED5', 'LED6', 'LED7', 'LED8', 'LED9', 'LED10', 'LED11',
   'MON_A', 'MON_B', 'MON_C', 'MON_D',
+  'TENS_A', 'TENS_B', 'TENS_C', 'TENS_D',
 ];
 
 function buildConnectedComponents(
