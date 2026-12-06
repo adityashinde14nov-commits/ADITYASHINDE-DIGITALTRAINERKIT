@@ -155,12 +155,17 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
   snapshot,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
+  const topGutterRef = useRef<HTMLDivElement>(null);
+  const midGutterRef = useRef<HTMLDivElement>(null);
   const [nodeCoords, setNodeCoords] = useState<Record<string, Point>>({});
+  const [channelYs, setChannelYs] = useState<{ top: number; mid: number }>({ top: 120, mid: 420 });
   const [wireStart, setWireStart] = useState<NodeRef | null>(null);
   const [mousePos, setMousePos] = useState<Point | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [hoveredNode, setHoveredNode] = useState<NodeRef | null>(null);
   const [hoveredWireId, setHoveredWireId] = useState<string | null>(null);
+  const [routingMode, setRoutingMode] = useState<'channels' | 'curved'>('channels');
+  const [powerWireMode, setPowerWireMode] = useState<'show' | 'dim' | 'hide'>('show');
 
   const measurePositions = useCallback(() => {
     const board = boardRef.current;
@@ -178,6 +183,15 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
       };
     });
     setNodeCoords(next);
+
+    const topR = topGutterRef.current?.getBoundingClientRect();
+    const midR = midGutterRef.current?.getBoundingClientRect();
+    if (topR && midR) {
+      setChannelYs({
+        top: topR.top - boardRect.top + topR.height / 2,
+        mid: midR.top - boardRect.top + midR.height / 2,
+      });
+    }
   }, []);
 
   useLayoutEffect(() => {
@@ -330,13 +344,220 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
   const onesVal = readNibble(['MON_A', 'MON_B', 'MON_C', 'MON_D']);
   const tensVal = readNibble(['TENS_A', 'TENS_B', 'TENS_C', 'TENS_D']);
 
-  const makeWirePath = (a: Point, b: Point) => {
-    const dx = Math.abs(b.x - a.x);
-    const dy = Math.abs(b.y - a.y);
-    const sag = Math.min(48, Math.max(18, (dx + dy) * 0.16));
-    const midX = (a.x + b.x) / 2;
-    const ctrlY = Math.max(a.y, b.y) + sag;
-    return `M ${a.x} ${a.y} Q ${midX} ${ctrlY} ${b.x} ${b.y}`;
+  const isPowerWire = useCallback(
+    (w: Wire): boolean => {
+      const checkNode = (ref: NodeRef) => {
+        if (ref.kind === 'TERMINAL' && ref.terminalId) {
+          return ref.terminalId.startsWith('VCC_') || ref.terminalId.startsWith('GND_');
+        }
+        if (ref.kind === 'IC_PIN' && ref.socketId && ref.pin) {
+          const part = sockets[ref.socketId];
+          const def = part ? IC_DATABASE[part] : null;
+          if (!def) return false;
+          return ref.pin === def.vccPin || ref.pin === def.gndPin;
+        }
+        return false;
+      };
+      return checkNode(w.from) || checkNode(w.to);
+    },
+    [sockets]
+  );
+
+  const getExitMeta = useCallback(
+    (ref: NodeRef): { isTopTerminal: boolean; icSide?: 'left' | 'right'; sideKey?: string; pinOrder: number } => {
+      if (ref.kind === 'TERMINAL' && ref.terminalId) {
+        const isTop =
+          ref.terminalId.startsWith('VCC_') ||
+          ref.terminalId.startsWith('GND_') ||
+          ref.terminalId.startsWith('CLK_') ||
+          ref.terminalId.startsWith('PULSE_');
+        return { isTopTerminal: isTop, pinOrder: 0 };
+      }
+      if (ref.kind === 'IC_PIN' && ref.socketId && ref.pin) {
+        const part = sockets[ref.socketId];
+        const pinCount = part && IC_DATABASE[part] ? IC_DATABASE[part].pinCount : 16;
+        const half = pinCount / 2;
+        const side: 'left' | 'right' = ref.pin <= half ? 'left' : 'right';
+        return {
+          isTopTerminal: false,
+          icSide: side,
+          sideKey: `${ref.socketId}:${side}`,
+          pinOrder: side === 'left' ? ref.pin : pinCount - ref.pin + 1,
+        };
+      }
+      return { isTopTerminal: false, pinOrder: 0 };
+    },
+    [sockets]
+  );
+
+  const buildRoundedOrthoPath = (rawPoints: Point[], radius = 5): string => {
+    // Deduplicate consecutive identical points and collinear midpoints
+    const pts: Point[] = [];
+    for (const p of rawPoints) {
+      const prev = pts[pts.length - 1];
+      if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 0.5) {
+        pts.push(p);
+      }
+    }
+    const clean: Point[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0 && i < pts.length - 1) {
+        const a = clean[clean.length - 1];
+        const b = pts[i];
+        const c = pts[i + 1];
+        const collinearX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5;
+        const collinearY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5;
+        if (collinearX || collinearY) continue;
+      }
+      clean.push(pts[i]);
+    }
+    if (clean.length < 2) return '';
+    if (clean.length === 2) {
+      return `M ${clean[0].x} ${clean[0].y} L ${clean[1].x} ${clean[1].y}`;
+    }
+
+    let d = `M ${clean[0].x} ${clean[0].y}`;
+    for (let i = 1; i < clean.length - 1; i++) {
+      const a = clean[i - 1];
+      const b = clean[i];
+      const c = clean[i + 1];
+      const lenAB = Math.hypot(b.x - a.x, b.y - a.y);
+      const lenBC = Math.hypot(c.x - b.x, c.y - b.y);
+      const r = Math.min(radius, lenAB / 2, lenBC / 2);
+      if (r < 0.5) {
+        d += ` L ${b.x} ${b.y}`;
+        continue;
+      }
+      const pStart = {
+        x: b.x - ((b.x - a.x) / lenAB) * r,
+        y: b.y - ((b.y - a.y) / lenAB) * r,
+      };
+      const pEnd = {
+        x: b.x + ((c.x - b.x) / lenBC) * r,
+        y: b.y + ((c.y - b.y) / lenBC) * r,
+      };
+      d += ` L ${pStart.x} ${pStart.y} Q ${b.x} ${b.y} ${pEnd.x} ${pEnd.y}`;
+    }
+    const last = clean[clean.length - 1];
+    d += ` L ${last.x} ${last.y}`;
+    return d;
+  };
+
+  // Pre-compute collision-minimized paths for all wires
+  const wirePathMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    const visibleWires = wires.filter(
+      (w) => !(powerWireMode === 'hide' && isPowerWire(w))
+    );
+
+    // Group IC pin exits by socket side so adjacent pins get nested stub offsets (no overlap!)
+    const sideStubOffsets = new Map<string, number>();
+    const sideGroups = new Map<string, { id: string; pinOrder: number; goUp: boolean }[]>();
+
+    const topCorridor: Wire[] = [];
+    const midCorridor: Wire[] = [];
+
+    for (const w of visibleWires) {
+      const p1 = nodeCoords[nodeKey(w.from)];
+      const p2 = nodeCoords[nodeKey(w.to)];
+      if (!p1 || !p2) continue;
+
+      const m1 = getExitMeta(w.from);
+      const m2 = getExitMeta(w.to);
+      const usesTop = m1.isTopTerminal || m2.isTopTerminal;
+      if (usesTop) topCorridor.push(w);
+      else midCorridor.push(w);
+
+      if (m1.sideKey) {
+        if (!sideGroups.has(m1.sideKey)) sideGroups.set(m1.sideKey, []);
+        sideGroups.get(m1.sideKey)!.push({ id: `${w.id}:from`, pinOrder: m1.pinOrder, goUp: usesTop });
+      }
+      if (m2.sideKey) {
+        if (!sideGroups.has(m2.sideKey)) sideGroups.set(m2.sideKey, []);
+        sideGroups.get(m2.sideKey)!.push({ id: `${w.id}:to`, pinOrder: m2.pinOrder, goUp: usesTop });
+      }
+    }
+
+    // Assign nested horizontal stub offsets so lines turning up/down never cross each other
+    sideGroups.forEach((items) => {
+      items.sort((a, b) => (a.goUp ? a.pinOrder - b.pinOrder : b.pinOrder - a.pinOrder));
+      items.forEach((it, idx) => {
+        sideStubOffsets.set(it.id, 10 + (idx % 7) * 3.5);
+      });
+    });
+
+    const laneYMap = new Map<string, number>();
+    const assignLanes = (list: Wire[], baseY: number) => {
+      const sorted = [...list].sort((a, b) => {
+        const pa = nodeCoords[nodeKey(a.from)];
+        const pb = nodeCoords[nodeKey(b.from)];
+        return (pa?.x ?? 0) - (pb?.x ?? 0);
+      });
+      const maxSpan = 22;
+      const step = sorted.length > 1 ? Math.min(4, maxSpan / (sorted.length - 1)) : 0;
+      sorted.forEach((w, idx) => {
+        const offset = (idx - (sorted.length - 1) / 2) * step;
+        laneYMap.set(w.id, baseY + offset);
+      });
+    };
+    assignLanes(topCorridor, channelYs.top);
+    assignLanes(midCorridor, channelYs.mid);
+
+    visibleWires.forEach((w, wIdx) => {
+      const p1 = nodeCoords[nodeKey(w.from)];
+      const p2 = nodeCoords[nodeKey(w.to)];
+      if (!p1 || !p2) return;
+
+      if (routingMode === 'curved') {
+        const spread = ((wIdx % 9) - 4) * 7;
+        const dx = Math.abs(p2.x - p1.x);
+        const dy = Math.abs(p2.y - p1.y);
+        const sag = Math.min(44, Math.max(16, (dx + dy) * 0.14)) + Math.abs(spread) * 0.4;
+        const midX = (p1.x + p2.x) / 2 + spread;
+        const ctrlY = (p1.y + p2.y) / 2 + (p1.y < channelYs.mid && p2.y < channelYs.mid ? -sag : sag);
+        map[w.id] = `M ${p1.x} ${p1.y} Q ${midX} ${ctrlY} ${p2.x} ${p2.y}`;
+        return;
+      }
+
+      const m1 = getExitMeta(w.from);
+      const m2 = getExitMeta(w.to);
+      const busY = laneYMap.get(w.id) ?? channelYs.mid;
+
+      const stub1 = sideStubOffsets.get(`${w.id}:from`) ?? 14;
+      const stub2 = sideStubOffsets.get(`${w.id}:to`) ?? 14;
+
+      const pts: Point[] = [p1];
+      if (m1.icSide) {
+        const x1 = p1.x + (m1.icSide === 'left' ? -stub1 : stub1);
+        pts.push({ x: x1, y: p1.y });
+        pts.push({ x: x1, y: busY });
+      } else {
+        pts.push({ x: p1.x, y: busY });
+      }
+
+      if (m2.icSide) {
+        const x2 = p2.x + (m2.icSide === 'left' ? -stub2 : stub2);
+        pts.push({ x: x2, y: busY });
+        pts.push({ x: x2, y: p2.y });
+      } else {
+        pts.push({ x: p2.x, y: busY });
+      }
+      pts.push(p2);
+
+      map[w.id] = buildRoundedOrthoPath(pts, 5);
+    });
+
+    return map;
+  }, [wires, nodeCoords, channelYs, routingMode, powerWireMode, isPowerWire, getExitMeta]);
+
+  const makePreviewPath = (a: Point, b: Point) => {
+    if (routingMode === 'curved') {
+      const dx = Math.abs(b.x - a.x);
+      const dy = Math.abs(b.y - a.y);
+      const sag = Math.min(40, Math.max(14, (dx + dy) * 0.14));
+      return `M ${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${Math.max(a.y, b.y) + sag} ${b.x} ${b.y}`;
+    }
+    return buildRoundedOrthoPath([a, { x: a.x, y: (a.y + b.y) / 2 }, { x: b.x, y: (a.y + b.y) / 2 }, b], 5);
   };
 
   const selectedWire = wires.find((w) => w.id === selectedWireId) ?? null;
@@ -407,6 +628,58 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset States</span>
           </button>
+
+          {/* Wire Routing Mode */}
+          <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
+            <span className="text-[11px] text-slate-500 whitespace-nowrap">Wires:</span>
+            <div className="flex items-center p-0.5 bg-slate-100 rounded border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setRoutingMode('channels')}
+                className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                  routingMode === 'channels'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Route wires through spaced horizontal & vertical bus channels"
+              >
+                Channels
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoutingMode('curved')}
+                className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                  routingMode === 'curved'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Route wires as spread curved patch cords"
+              >
+                Curved
+              </button>
+            </div>
+          </div>
+
+          {/* Power Wire Visibility */}
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-500 whitespace-nowrap">VCC/GND:</span>
+            <div className="flex items-center p-0.5 bg-slate-100 rounded border border-slate-200">
+              {(['show', 'dim', 'hide'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setPowerWireMode(mode)}
+                  className={`px-2 py-0.5 text-[11px] font-medium rounded capitalize transition-colors whitespace-nowrap ${
+                    powerWireMode === mode
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -636,8 +909,11 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
             </div>
           </div>
 
+          {/* TOP HORIZONTAL WIRING CHANNEL */}
+          <div ref={topGutterRef} className="h-5 w-full" aria-hidden="true" />
+
           {/* MIDDLE DECK: 4x 16-pin ZIF IC Sockets */}
-          <div className="grid grid-cols-4 gap-4 py-1">
+          <div className="grid grid-cols-4 gap-6">
             {(['U1', 'U2', 'U3', 'U4'] as SocketId[]).map((sid) => (
               <IcSocketView
                 key={sid}
@@ -656,6 +932,9 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
               />
             ))}
           </div>
+
+          {/* MID HORIZONTAL WIRING CHANNEL */}
+          <div ref={midGutterRef} className="h-6 w-full" aria-hidden="true" />
 
           {/* BOTTOM DECK: Logic Output LEDs, BCD Monitor, BCD Switches, Logic Input Switches */}
           <div className="grid grid-cols-12 gap-3">
@@ -859,22 +1138,33 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
           style={{ minWidth: '880px' }}
         >
           {wires.map((w) => {
+            if (powerWireMode === 'hide' && isPowerWire(w)) return null;
             const p1 = nodeCoords[nodeKey(w.from)];
             const p2 = nodeCoords[nodeKey(w.to)];
-            if (!p1 || !p2) return null;
-            const d = makeWirePath(p1, p2);
+            const d = wirePathMap[w.id];
+            if (!p1 || !p2 || !d) return null;
+
             const isSelected = selectedWireId === w.id;
             const isHovered = hoveredWireId === w.id;
+            const isNetFocused =
+              highlightedNetNodes.size > 0 &&
+              (highlightedNetNodes.has(nodeKey(w.from)) ||
+                highlightedNetNodes.has(nodeKey(w.to)));
+            const isDimmedByFocus = highlightedNetNodes.size > 0 && !isNetFocused;
+            const isDimmedPower = powerWireMode === 'dim' && isPowerWire(w) && !isNetFocused;
             const netState = snapshot.nodeStates[nodeKey(w.from)] ?? 'Z';
 
+            const wireOpacity = isDimmedByFocus ? 0.16 : isDimmedPower ? 0.28 : 0.92;
+            const strokeW = isSelected || isHovered || isNetFocused ? 3.2 : 2.1;
+
             return (
-              <g key={w.id}>
+              <g key={w.id} style={{ opacity: wireOpacity }}>
                 {/* Wide invisible hit target for easy click & hover */}
                 <path
                   d={d}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth={14}
+                  strokeWidth={12}
                   className="pointer-events-auto cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -883,29 +1173,42 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
                   onMouseEnter={() => setHoveredWireId(w.id)}
                   onMouseLeave={() => setHoveredWireId(null)}
                 />
-                {/* Outer contrast halo when hovered, selected, or conflicted */}
-                {(isSelected || isHovered || netState === 'CONFLICT') && (
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={netState === 'CONFLICT' ? '#f43f5e' : '#0ea5e9'}
-                    strokeWidth={6}
-                    strokeLinecap="round"
-                    opacity={0.45}
-                  />
-                )}
-                {/* Actual colored patch cord */}
+                {/* Crisp white under-stroke separation halo */}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={
+                    netState === 'CONFLICT'
+                      ? '#f43f5e'
+                      : isSelected || isHovered || isNetFocused
+                      ? '#0ea5e9'
+                      : '#f8fafc'
+                  }
+                  strokeWidth={
+                    isSelected || isHovered || isNetFocused || netState === 'CONFLICT'
+                      ? 6
+                      : 3.6
+                  }
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={
+                    isSelected || isHovered || isNetFocused || netState === 'CONFLICT'
+                      ? 0.55
+                      : 0.75
+                  }
+                />
+                {/* Actual colored wire */}
                 <path
                   d={d}
                   fill="none"
                   stroke={w.color}
-                  strokeWidth={isSelected || isHovered ? 3.5 : 2.5}
+                  strokeWidth={strokeW}
                   strokeLinecap="round"
-                  opacity={0.92}
+                  strokeLinejoin="round"
                 />
                 {/* Terminal connector dots */}
-                <circle cx={p1.x} cy={p1.y} r={3.5} fill={w.color} stroke="#ffffff" strokeWidth={1} />
-                <circle cx={p2.x} cy={p2.y} r={3.5} fill={w.color} stroke="#ffffff" strokeWidth={1} />
+                <circle cx={p1.x} cy={p1.y} r={3} fill={w.color} stroke="#ffffff" strokeWidth={1} />
+                <circle cx={p2.x} cy={p2.y} r={3} fill={w.color} stroke="#ffffff" strokeWidth={1} />
               </g>
             );
           })}
@@ -913,7 +1216,7 @@ export const TrainerPanel: React.FC<TrainerPanelProps> = ({
           {/* Active Rubber-Band Wire Preview */}
           {wireStart && mousePos && nodeCoords[nodeKey(wireStart)] && (
             <path
-              d={makeWirePath(nodeCoords[nodeKey(wireStart)], mousePos)}
+              d={makePreviewPath(nodeCoords[nodeKey(wireStart)], mousePos)}
               fill="none"
               stroke={activeWireColor}
               strokeWidth={2.5}
