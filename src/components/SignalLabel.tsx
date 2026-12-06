@@ -17,6 +17,13 @@ export const SignalLabel: React.FC<SignalLabelProps> = ({ label, className = '' 
       </span>
     );
   }
+  if (label === '/U/D') {
+    return (
+      <span className={`font-mono ${className}`} title="Up (LOW) / Down (HIGH)">
+        <span className="signal-overbar">U</span>/D
+      </span>
+    );
+  }
   if (label === '/A/B') {
     return (
       <span className={`font-mono ${className}`} title="Select A (LOW) / B (HIGH)">

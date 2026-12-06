@@ -25,13 +25,14 @@ A browser-based **Virtual Digital IC Trainer Kit** inspired by the physical **Mi
 
 ---
 
-## Supported ICs (31 Verified 74xx / 74LSxx ICs)
+## Supported ICs (32 Verified 74xx / 74LSxx ICs)
 
 | Category | Supported Part Numbers |
 |---|---|
 | **Logic Gates** | `7400` (Quad NAND), `7402` (Quad NOR), `7404` (Hex Inverter), `7408` (Quad AND), `7410` (Triple 3-NAND), `7420` (Dual 4-NAND), `7421` (Dual 4-AND), `7427` (Triple 3-NOR), `7430` (8-NAND), `7432` (Quad OR), `7486` (Quad XOR) |
 | **Multiplexers & Decoders** | `74LS138` (3-to-8 Decoder), `74139` (Dual 2-to-4 Decoder), `74147` (10-to-4 Priority Encoder), `74148` (8-to-3 Priority Encoder), `74151` (8-to-1 MUX), `74LS153` (Dual 4-to-1 MUX), `74157` (Quad 2-to-1 MUX) |
 | **Counters** | `7490` (Decade BCD), `7492` (Divide-by-12), `7493` (4-Bit Binary), `74160` (Sync Decade), `74161` (Sync Binary Async CLR), `74163` (Sync Binary Sync CLR), `74191` (Sync Up/Down), `74193` (Dual-Clock Up/Down) |
+| **Shift Registers** | `74194` (4-Bit Bidirectional Universal Shift Register) |
 | **Flip-Flops & Latches** | `7473` (Dual J-K w/ Clear), `7474` (Dual D w/ Preset & Clear), `7475` (4-Bit D Latch), `7476` (Dual J-K w/ Preset & Clear), `74107` (Dual J-K w/ Clear) |
 
 ---
@@ -68,7 +69,7 @@ npm install
 # 2. Run development server (http://localhost:3000)
 npm run dev
 
-# 3. Verify all 31 ICs, simulation engine & 13 experiments
+# 3. Verify all 32 ICs, simulation engine & 13 experiments
 npx tsx src/engine/verifyICs.ts
 
 # 4. Type-check and build production bundle (outputs to dist/)

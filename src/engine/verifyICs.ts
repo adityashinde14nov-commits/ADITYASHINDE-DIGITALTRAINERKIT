@@ -51,9 +51,9 @@ function wirePower(socket: SocketId, vccPin: number, gndPin: number): Wire[] {
   ];
 }
 
-// 1. Verify database integrity for all 31 ICs
+// 1. Verify database integrity for all 32 ICs
 const partNumbers = Object.keys(IC_DATABASE);
-assert.equal(partNumbers.length, 31, 'Expected 31 ICs in database');
+assert.equal(partNumbers.length, 32, 'Expected 32 ICs in database');
 for (const part of partNumbers) {
   const def = IC_DATABASE[part];
   assert.equal(def.pins.length, def.pinCount, `${part} pin count mismatch`);
@@ -252,6 +252,171 @@ for (const exp of EXPERIMENTS) {
   assert.equal(ones, 2, 'Ones digit should be 2 after 12 pulses');
 }
 
+// 9. Verify 74191 Sync Up/Down Counter (Async /PL, /U/D, /CE, TC, /RC)
+{
+  const def = IC_DATABASE['74191'];
+  const expected = ['P1', 'O1', 'O0', '/CE', '/U/D', 'O2', 'O3', 'GND', 'P3', 'P2', '/PL', 'TC', '/RC', 'CP', 'P0', 'VCC'];
+  expected.forEach((lbl, idx) => assert.equal(def.pins[idx].label, lbl, `74191 pin ${idx + 1} mismatch`));
+
+  const sockets = { ...emptySockets(), U1: '74191' };
+  const wires: Wire[] = [
+    ...wirePower('U1', 16, 8),
+    { id: 'w-p0', from: { kind: 'TERMINAL', terminalId: 'SW0' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 15 }, color: '#000' },
+    { id: 'w-p1', from: { kind: 'TERMINAL', terminalId: 'SW1' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 1 }, color: '#000' },
+    { id: 'w-p2', from: { kind: 'TERMINAL', terminalId: 'SW2' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 10 }, color: '#000' },
+    { id: 'w-p3', from: { kind: 'TERMINAL', terminalId: 'SW3' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 9 }, color: '#000' },
+    { id: 'w-pl', from: { kind: 'TERMINAL', terminalId: 'SW4' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 11 }, color: '#000' },
+    { id: 'w-ce', from: { kind: 'TERMINAL', terminalId: 'SW5' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 4 }, color: '#000' },
+    { id: 'w-ud', from: { kind: 'TERMINAL', terminalId: 'SW6' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 5 }, color: '#000' },
+    { id: 'w-cp', from: { kind: 'TERMINAL', terminalId: 'CLK_OUT' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 14 }, color: '#000' },
+  ];
+  const readVal = (ns: Record<string, string>) =>
+    (ns['IC:U1:7'] === '1' ? 8 : 0) +
+    (ns['IC:U1:6'] === '1' ? 4 : 0) +
+    (ns['IC:U1:2'] === '1' ? 2 : 0) +
+    (ns['IC:U1:3'] === '1' ? 1 : 0);
+
+  let icStates = { ...emptyStates(), U1: createInitialIcState('74191') };
+  // Async Load 14 (1110b: P3=1, P2=1, P1=1, P0=0), /U/D=0 (Up), /CE=0, /PL=0
+  let step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '0',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '0', SW5: '0', SW6: '0' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(readVal(step.snapshot.nodeStates), 14, '74191 should async load 14');
+
+  // Release /PL=1, clock up -> 15; TC=1, /RC=1 while CP=1, then /RC=0 when CP=0
+  step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '1',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '1', SW5: '0', SW6: '0' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(readVal(step.snapshot.nodeStates), 15, '74191 should count up 14 -> 15');
+  assert.equal(step.snapshot.nodeStates['IC:U1:12'], '1', '74191 TC should be 1 at 15 counting up');
+  assert.equal(step.snapshot.nodeStates['IC:U1:13'], '1', '74191 /RC should remain HIGH while CP=1');
+
+  step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '0',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '1', SW5: '0', SW6: '0' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(step.snapshot.nodeStates['IC:U1:13'], '0', '74191 /RC should go LOW at TC=1, /CE=0, CP=0');
+
+  // Wrap up 15 -> 0, then switch to Count Down (/U/D=1) -> 15
+  step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '1',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '1', SW5: '0', SW6: '0' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(readVal(step.snapshot.nodeStates), 0, '74191 should wrap 15 -> 0');
+
+  step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '0',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '1', SW5: '0', SW6: '1' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(step.snapshot.nodeStates['IC:U1:12'], '1', '74191 TC should be 1 at 0 counting down');
+
+  step = runSimulationStep({
+    sockets,
+    wires,
+    inputs: baseInputs({
+      clockLevel: '1',
+      switches: { SW0: '0', SW1: '1', SW2: '1', SW3: '1', SW4: '1', SW5: '0', SW6: '1' },
+    }),
+    icStates,
+  });
+  icStates = step.nextIcStates;
+  assert.equal(readVal(step.snapshot.nodeStates), 15, '74191 should count down 0 -> 15');
+}
+
+// 10. Verify 74194 4-Bit Bidirectional Universal Shift Register exact pinout and all 5 modes
+{
+  const def = IC_DATABASE['74194'];
+  const expected = ['/CLR', 'R', 'A', 'B', 'C', 'D', 'L', 'GND', 'S0', 'S1', 'CLK', 'QD', 'QC', 'QB', 'QA', 'VCC'];
+  expected.forEach((lbl, idx) => assert.equal(def.pins[idx].label, lbl, `74194 pin ${idx + 1} mismatch`));
+
+  const sockets = { ...emptySockets(), U1: '74194' };
+  const wires: Wire[] = [
+    ...wirePower('U1', 16, 8),
+    { id: 'w-clr', from: { kind: 'TERMINAL', terminalId: 'SW0' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 1 }, color: '#000' },
+    { id: 'w-r', from: { kind: 'TERMINAL', terminalId: 'SW1' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 2 }, color: '#000' },
+    { id: 'w-l', from: { kind: 'TERMINAL', terminalId: 'SW2' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 7 }, color: '#000' },
+    { id: 'w-s0', from: { kind: 'TERMINAL', terminalId: 'SW3' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 9 }, color: '#000' },
+    { id: 'w-s1', from: { kind: 'TERMINAL', terminalId: 'SW4' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 10 }, color: '#000' },
+    { id: 'w-a', from: { kind: 'TERMINAL', terminalId: 'SW5' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 3 }, color: '#000' },
+    { id: 'w-b', from: { kind: 'TERMINAL', terminalId: 'SW6' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 4 }, color: '#000' },
+    { id: 'w-c', from: { kind: 'TERMINAL', terminalId: 'SW7' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 5 }, color: '#000' },
+    { id: 'w-d', from: { kind: 'TERMINAL', terminalId: 'SW8' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 6 }, color: '#000' },
+    { id: 'w-clk', from: { kind: 'TERMINAL', terminalId: 'CLK_OUT' }, to: { kind: 'IC_PIN', socketId: 'U1', pin: 11 }, color: '#000' },
+  ];
+  const readQ = (ns: Record<string, string>) =>
+    `${ns['IC:U1:15']}${ns['IC:U1:14']}${ns['IC:U1:13']}${ns['IC:U1:12']}`; // QAQBQCQD
+
+  let icStates = { ...emptyStates(), U1: createInitialIcState('74194') };
+  // Mode 1: Parallel Load (S1=1, S0=1) A,B,C,D = 1,0,1,0
+  let sw: Record<string, '0' | '1'> = { SW0: '1', SW1: '0', SW2: '0', SW3: '1', SW4: '1', SW5: '1', SW6: '0', SW7: '1', SW8: '0' };
+  let step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '0', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  assert.equal(readQ(step.snapshot.nodeStates), '1010', '74194 Parallel Load QA..QD should be 1010');
+
+  // Mode 2: Hold (S1=0, S0=0)
+  sw = { ...sw, SW3: '0', SW4: '0', SW5: '0', SW6: '0', SW7: '0', SW8: '0' };
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '0', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  assert.equal(readQ(step.snapshot.nodeStates), '1010', '74194 Hold mode should preserve 1010');
+
+  // Mode 3: Shift Right (S1=0, S0=1) with R=1 -> R,QA,QB,QC = 1,1,0,1
+  sw = { ...sw, SW1: '1', SW3: '1', SW4: '0' };
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '0', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  assert.equal(readQ(step.snapshot.nodeStates), '1101', '74194 Shift Right with R=1 should yield 1101');
+
+  // Mode 4: Shift Left (S1=1, S0=0) with L=0 -> QB,QC,QD,L = 1,0,1,0
+  sw = { ...sw, SW2: '0', SW3: '0', SW4: '1' };
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '0', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1', switches: sw }), icStates });
+  icStates = step.nextIcStates;
+  assert.equal(readQ(step.snapshot.nodeStates), '1010', '74194 Shift Left with L=0 should yield 1010');
+
+  // Mode 5: Async Clear (/CLR=0)
+  sw = { ...sw, SW0: '0' };
+  step = runSimulationStep({ sockets, wires, inputs: baseInputs({ clockLevel: '1', switches: sw }), icStates });
+  assert.equal(readQ(step.snapshot.nodeStates), '0000', '74194 Async Clear should immediately zero QA..QD');
+}
+
 function makeStatesFor(sockets: Record<SocketId, string | null>): Record<SocketId, IcInternalState> {
   return {
     U1: createInitialIcState(sockets.U1 ?? ''),
@@ -261,4 +426,4 @@ function makeStatesFor(sockets: Record<SocketId, string | null>): Record<SocketI
   };
 }
 
-console.log('ALL 31 ICs, SIMULATION ENGINE, AND 13 EXPERIMENTS VERIFIED');
+console.log('ALL 32 ICs, SIMULATION ENGINE, AND 13 EXPERIMENTS VERIFIED');

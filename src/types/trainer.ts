@@ -6,6 +6,7 @@ export type IcCategory =
   | 'Logic Gates'
   | 'Multiplexers & Decoders'
   | 'Counters'
+  | 'Shift Registers'
   | 'Flip-Flops & Latches';
 
 export interface IcPinDef {

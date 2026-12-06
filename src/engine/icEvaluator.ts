@@ -31,6 +31,7 @@ export function createInitialIcState(partNumber: string): IcInternalState {
     case '74163':
     case '74191':
     case '74193':
+    case '74194':
       bits.qa = '0';
       bits.qb = '0';
       bits.qc = '0';
@@ -756,33 +757,44 @@ export function evaluateIc(
     }
 
     case '74191': {
-      const load = pin(11);
-      const cten = pin(4);
-      const du = pin(5); // 0 = Up, 1 = Down
-      const clk = pin(14);
+      const pl = pin(11); // /PL Async Parallel Load
+      const ce = pin(4);  // /CE Count Enable
+      const ud = pin(5);  // /U/D: 0 = Up, 1 = Down
+      const cp = pin(14); // CP Clock Pulse
 
-      if (load === '0') {
-        const a = pin(15), b = pin(1), c = pin(10), d = pin(9);
-        if (isKnown(a)) bits.qa = a;
-        if (isKnown(b)) bits.qb = b;
-        if (isKnown(c)) bits.qc = c;
-        if (isKnown(d)) bits.qd = d;
-      } else if (load === '1' && cten === '0' && allowSequentialEdges && isRising(prev[14], clk)) {
+      if (pl === '0') {
+        const p0 = pin(15), p1 = pin(1), p2 = pin(10), p3 = pin(9);
+        if (isKnown(p0)) bits.qa = p0;
+        if (isKnown(p1)) bits.qb = p1;
+        if (isKnown(p2)) bits.qc = p2;
+        if (isKnown(p3)) bits.qd = p3;
+      } else if (pl === '1' && ce === '0' && allowSequentialEdges && isRising(prev[14], cp)) {
         const cur = get4BitVal(bits);
-        if (du === '0') {
+        if (ud === '0') {
           set4BitVal(bits, (cur + 1) % 16);
-        } else if (du === '1') {
+        } else if (ud === '1') {
           set4BitVal(bits, (cur + 15) % 16);
         }
       }
       const val = get4BitVal(bits);
-      out[3] = bits.qa ?? '0';
-      out[2] = bits.qb ?? '0';
-      out[6] = bits.qc ?? '0';
-      out[7] = bits.qd ?? '0';
-      const maxMin = (du === '0' && val === 15) || (du === '1' && val === 0) ? '1' : '0';
-      out[12] = maxMin;
-      out[13] = maxMin === '1' && cten === '0' && clk === '0' ? '0' : '1'; // /RCO
+      out[3] = bits.qa ?? '0'; // O0
+      out[2] = bits.qb ?? '0'; // O1
+      out[6] = bits.qc ?? '0'; // O2
+      out[7] = bits.qd ?? '0'; // O3
+      const tc: LogicLevel =
+        ud === '0'
+          ? val === 15
+            ? '1'
+            : '0'
+          : ud === '1'
+          ? val === 0
+            ? '1'
+            : '0'
+          : val === 0 || val === 15
+          ? 'X'
+          : '0';
+      out[12] = tc; // TC
+      out[13] = nandGate([tc, inv(ce), inv(cp)]); // /RC: LOW when TC=1, /CE=0, CP=0
       break;
     }
 
@@ -815,6 +827,52 @@ export function evaluateIc(
       out[7] = bits.qd ?? '0';
       out[12] = val === 15 && up === '0' ? '0' : '1'; // /CO
       out[13] = val === 0 && down === '0' ? '0' : '1'; // /BO
+      break;
+    }
+
+    case '74194': {
+      const clr = pin(1); // Active LOW
+      const r = pin(2);   // Shift Right Serial Input
+      const l = pin(7);   // Shift Left Serial Input
+      const s0 = pin(9);
+      const s1 = pin(10);
+      const clk = pin(11);
+
+      if (clr === '0') {
+        set4BitVal(bits, 0);
+      } else if (clr === '1' && allowSequentialEdges && isRising(prev[11], clk)) {
+        const oldA = bits.qa ?? '0';
+        const oldB = bits.qb ?? '0';
+        const oldC = bits.qc ?? '0';
+        const oldD = bits.qd ?? '0';
+
+        if (s1 === '0' && s0 === '1') {
+          // Shift Right: R -> QA -> QB -> QC -> QD
+          if (isKnown(r)) bits.qa = r;
+          bits.qb = oldA;
+          bits.qc = oldB;
+          bits.qd = oldC;
+        } else if (s1 === '1' && s0 === '0') {
+          // Shift Left: L -> QD -> QC -> QB -> QA
+          if (isKnown(l)) bits.qd = l;
+          bits.qc = oldD;
+          bits.qb = oldC;
+          bits.qa = oldB;
+        } else if (s1 === '1' && s0 === '1') {
+          // Parallel Load: A,B,C,D -> QA,QB,QC,QD
+          const a = pin(3), b = pin(4), c = pin(5), d = pin(6);
+          if (isKnown(a)) bits.qa = a;
+          if (isKnown(b)) bits.qb = b;
+          if (isKnown(c)) bits.qc = c;
+          if (isKnown(d)) bits.qd = d;
+        }
+        // s1 === '0' && s0 === '0' -> Hold
+      }
+
+      out[15] = bits.qa ?? '0';
+      out[14] = bits.qb ?? '0';
+      out[13] = bits.qc ?? '0';
+      out[12] = bits.qd ?? '0';
       break;
     }
   }

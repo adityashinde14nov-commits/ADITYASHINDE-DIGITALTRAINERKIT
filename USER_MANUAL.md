@@ -64,7 +64,7 @@ The **Trainer Bench** mimics a physical digital electronics trainer kit organize
 
 ## 4. Operating Clock & Sequential ICs
 
-- **Positive-Edge ICs** (e.g., `7474`, `74160`, `74161`, `74163`, `74191`, `74193`) update on a `0 → 1` rising clock transition.
+- **Positive-Edge ICs** (e.g., `7474`, `74160`, `74161`, `74163`, `74191`, `74193`, `74194`) update on a `0 → 1` rising clock transition.
 - **Negative-Edge ICs** (e.g., `7473`, `7476`, `74107`, `7490`, `7492`, `7493`) update on a `1 → 0` falling clock transition.
 - **Single Pulse Button**: Clicking **Single Pulse** generates a `0 → 1 → 0` pulse (`150 ms` high), allowing you to step both rising-edge and falling-edge circuits reliably.
 - **Ripple Counters (`7490`, `7492`, `7493`)**: For full 4-bit counting on a `7490`, connect Pin 12 (`QA`) to Pin 1 (`CKB`), feed `CLK` into Pin 14 (`CKA`), and tie unused reset pins (`R0(1)`, `R0(2)`, `R9(1)`, `R9(2)`) to `0V GND` (never leave them floating!).

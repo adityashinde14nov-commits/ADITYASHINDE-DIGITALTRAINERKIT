@@ -16,6 +16,7 @@ const CATEGORIES: ('All' | IcCategory)[] = [
   'Logic Gates',
   'Multiplexers & Decoders',
   'Counters',
+  'Shift Registers',
   'Flip-Flops & Latches',
 ];
 
