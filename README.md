@@ -1,6 +1,10 @@
-# MI-222T Virtual Digital IC Trainer Kit Simulator
+# Digital IC Simulator – MI-222T Virtual Digital IC Trainer Kit
 
-A browser-based **Virtual Digital IC Trainer Kit** inspired by the physical **Micro Logics MI-222T** laboratory instrument. Built with React, TypeScript, Vite, and Tailwind CSS, it implements a pin-level digital logic simulation engine using verified 74xx / 74LSxx physical DIP pinouts.
+A free, open-source **Digital IC Simulator** and **Virtual Digital IC Trainer Kit** inspired by the physical **Micro Logics MI-222T** laboratory instrument. Built with React, TypeScript, Vite, and Tailwind CSS, it runs a real pin-level digital logic simulation engine in the browser using 32 verified **74xx / 74LSxx** physical DIP pinouts—ideal for digital electronics students, engineering labs, and hobbyists.
+
+![Full Adder circuit with 7486, 7408, and 7432 ICs wired on the MI-222T Digital IC Simulator](public/screenshots/01_full_adder_3ics.png)
+
+![BCD Decade Counter 7490 running with live LEDs and 2-digit Tens/Ones display](public/screenshots/02_decade_counter_display.png)
 
 ---
 
@@ -10,18 +14,22 @@ A browser-based **Virtual Digital IC Trainer Kit** inspired by the physical **Mi
   - **4 × 16-Pin DIP ZIF Sockets (`U1`–`U4`)**: Supports both 14-pin and 16-pin DIP packages with upright physical pin numbers, active-LOW overbar labels, Pin-1 notch & dot markers, and live `PWR OK` / `NO PWR` status.
   - **12 Logic Input Switches (`SW0`–`SW11`)**: Interactive toggle switches switching between Logic `0` (LOW) and Logic `1` (HIGH).
   - **12 Logic Output LEDs (`L0`–`L11`)**: Displays `H (1)`, `L (0)`, `FLT (Z)` (floating), `UNK (X)` (unknown), and `ERR (!)` (electrical conflict).
-  - **2 × 4-Bit BCD Thumbwheel Inputs (`BCD A`, `BCD B`)** and **4-Bit BCD / Hex Display (`MON_D`–`MON_A`)**.
+  - **2 × 4-Bit BCD Thumbwheel Inputs (`BCD A`, `BCD B`)** and **2-Digit Counter Displays (`TENS`: `TENS_D`–`TENS_A`, `ONES`: `MON_D`–`MON_A`)**.
   - **DC Power Supply**: Mains `ON/OFF` switch with 4 `+5V VCC` and 4 `0V GND` tie-point terminals.
   - **Clock & Mono-Pulse Generator**: Adjustable frequency (`0.2 Hz – 10 Hz`), `Start`/`Stop` clock, debounced `Single Pulse` (`0 → 1 → 0`), and `CLK`, `/CLK`, `PULSE`, `/PLS` terminals.
 - **Real Electrical Wiring & Netlist Engine**
-  - Click-to-connect patch cords with branching / multi-point nets, 7 wire colors, net highlighting on hover, and Undo/Redo history.
+  - Click-to-connect patch cords with **orthogonal channel bus routing** (`Channels` / `Curved` toggle), `VCC/GND` visibility modes (`Show` / `Dim` / `Hide`), branching / multi-point nets, 7 wire colors, net highlighting on hover, and Undo/Redo history.
   - 5-state logic solver (`0`, `1`, `Z`, `X`, `CONFLICT`) that detects missing `VCC`/`GND`, floating TTL inputs (never silently treated as LOW), bus contention, and short circuits.
-  - Delta-cycle sequential edge propagation supporting rising-edge, falling-edge, asynchronous clear/preset, synchronous load/clear, and ripple counters.
+  - Delta-cycle sequential edge propagation supporting rising-edge, falling-edge, asynchronous clear/preset, synchronous load/clear, bidirectional shift registers (`74194`), and ripple counters.
 - **Laboratory Tools**
   - **Live Timing Analyzer**: Multi-channel SVG logic waveform viewer with rising (`↑`) and falling (`↓`) edge markers.
   - **Verified IC Datasheets**: Interactive DIP package diagram, pin table, and truth/state-transition table for every IC.
   - **13 Guided Practical Experiments**: Full lab sheets with Aim, Apparatus, live wiring verification checklist, Truth Table, and one-click loading.
   - **Circuit Storage**: Save/load circuits in `localStorage` and export/import `.json` circuit files.
+
+| Timing Analyzer | IC Datasheet (`74194`) | Practical Lab Checklist |
+|---|---|---|
+| ![Live Timing Analyzer waveforms](public/screenshots/03_timing_analyzer.png) | ![74194 pinout and truth table](public/screenshots/04_ic_datasheet_74194.png) | ![Guided lab checklist](public/screenshots/05_practical_lab.png) |
 
 ---
 
